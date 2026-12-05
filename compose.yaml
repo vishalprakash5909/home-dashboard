@@ -1,0 +1,43 @@
+# dashboard (port 8300): one app answering on vedassync.in, vishalprakash.in, vedas-family.com.
+# Start with the Cloudflare token attached so the Management tab can sync Access policies:
+#   cd /mnt/vol1/apps/8300-dashboard && /mnt/vol1/vault/bin/with-secrets shared/cloudflare-access shared/telegram -- docker compose up -d
+# (without a token the dashboard still runs; Management is then read-only.)
+name: ${APP_NAME}
+
+services:
+  app:
+    image: node:22-alpine
+    container_name: ${APP_NAME}
+    working_dir: /app
+    command: node server.mjs
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    env_file: .env
+    environment:
+      PORT: ${PORT}
+      TZ: Asia/Kolkata
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      CF_ACCESS_TOKEN: ${CF_ACCESS_TOKEN:-}
+      ACCESS_DIR: /access
+      ACCESS_LOG: /var/log/app/access-sync.log
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}   # optional: alert Vi when someone requests access
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports:
+      - "127.0.0.1:${PORT}:${PORT}"
+    volumes:
+      - ${VOL1}/apps/${PORT}-${APP_NAME}/src:/app:ro
+      - ${VOL1}/security/access:/access            # users.yaml (read/write), compiled/, lib.mjs, node_modules
+      - ${VOL1}/logs/heartbeat:/heartbeat:ro
+      - ${SYSMETRICS_DIR}:/sysmetrics:ro      # written by the host collector (launchd, runs from ~/.vol1/bin)
+      - ${VOL1}/security/vapt/reports:/vapt:ro      # security scan reports for the admin Security & System tab
+      - ${VOL1}/infra/tunnel/routes.txt:/infra/tunnel/routes.txt:ro   # sync only opens sign-in for hosts routed through the gate
+      - ${VOL1}/logs/apps/${APP_NAME}:/var/log/app
+      - ${VOL1}/logs/access/${APP_NAME}:/var/log/access
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

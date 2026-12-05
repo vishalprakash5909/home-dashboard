@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Home</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#0d1017">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/app.css?v=17">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"></span><span id="brand">Home</span></div>
+  <nav id="tabs" class="tabs" hidden>
+    <button class="tab on" data-tab="apps">Apps</button>
+    <button class="tab" data-tab="health" id="healthTab" hidden>Security</button>
+    <button class="tab" data-tab="manage" id="manageTab" hidden>Management <span id="badge" class="badge" hidden></span></button>
+  </nav>
+  <div class="who" id="who"></div>
+  <button class="btn" id="installBtn" hidden title="Install this dashboard as an app on your phone">Install app</button>
+  <a class="btn" id="logout" href="/cdn-cgi/access/logout" hidden title="End your login on every protected app">Sign out</a>
+</header>
+
+<main>
+  <section id="apps">
+    <div class="hero">
+      <div>
+        <h1 id="greet">Welcome</h1>
+        <p class="sub" id="summary"></p>
+      </div>
+      <input id="q" type="search" placeholder="Search apps   ( / )" autocomplete="off" aria-label="Search apps">
+    </div>
+    <div id="chips" class="chips"></div>
+    <div id="grid"></div>
+    <div id="guest" class="card note" hidden></div>
+  </section>
+
+  <section id="health" hidden>
+    <div class="hero"><div><h1>Security &amp; System</h1><p class="sub" id="hSub">Live health of this Mac and the latest security checks.</p></div>
+      <div class="chips" id="hRange"></div></div>
+    <div id="hAdvice"></div>
+    <div id="hCapacity"></div>
+    <div id="hSecurity"></div>
+    <h2>Live</h2>
+    <div id="hCards" class="hcards"></div>
+    <h2>Utilization</h2>
+    <div id="hCharts" class="hcharts"></div>
+    <h2>Containers</h2>
+    <p class="hint" id="hCHint">CPU is shown in cores used (the Mac has 10, so 2.00 cores = 20% of the Mac). Sampled every 5 minutes.</p>
+    <div id="hContainers" class="card"></div>
+  </section>
+
+  <section id="manage" hidden>
+    <div class="hero"><div><h1>Management</h1><p class="sub">Who can sign in, and what they can open.</p></div></div>
+    <div id="mgmtNote" class="card note" hidden></div>
+
+    <h2>Access requests</h2>
+    <p class="hint">Anyone can sign in with an emailed code, but they only see an app once you approve them here. Approve picks the apps, Reject blocks them for a week, and removing a person below revokes access immediately.</p>
+    <div id="requests" class="list"></div>
+
+    <h2>Turned away at sign-in</h2>
+    <p class="hint">Only for apps that keep a fixed email list (like family-photos).</p>
+    <div id="denied" class="list"></div>
+
+    <h2>People</h2>
+    <div id="people" class="list"></div>
+
+    <h2>Add someone</h2>
+    <form id="addForm" class="card form">
+      <input name="email" type="email" required placeholder="Email address" autocomplete="off">
+      <input name="name" type="text" placeholder="Name (optional)" autocomplete="off">
+      <button class="btn primary" type="submit">Choose what they can open</button>
+    </form>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <p class="hint" id="dlgSub">They can always open the dashboard. Pick the apps they may use too.</p>
+    <div id="dlgApps" class="checks"></div>
+    <div class="row end">
+      <button class="btn" value="cancel" type="button" id="dlgCancel">Cancel</button>
+      <button class="btn primary" id="dlgOk" type="submit">Grant access</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js?v=25" type="module"></script>
+</body>
+</html>

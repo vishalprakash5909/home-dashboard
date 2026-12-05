@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Set up your phone</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css?v=4">
+<link rel="stylesheet" href="/setup.css?v=2">
+</head>
+<body>
+<header class="top"><div class="brand"><span class="logo"></span><span>Set up your phone</span></div><a class="btn" href="/" style="margin-left:auto">Home</a></header>
+<main class="wrap">
+  <section id="state" class="card"><p class="hint">Loading…</p></section>
+
+  <section id="guide" hidden>
+    <h1>Back up your phone photos to our family server</h1>
+    <p class="lead">Takes about 5 minutes. Your photos stay on our own computer at home, not on Google. Do these steps on <b>your phone</b>.</p>
+    <p><a class="btn primary" id="openApp" href="#">Already set up? Open the photo app &rarr;</a></p>
+
+    <ol class="steps">
+      <li><div class="n">1</div><div><h2>Install the app</h2>
+        <p>Open the <b>Play Store</b>, search for <b>Immich</b> and install it (the one with the colourful flower logo).</p></div></li>
+
+      <li><div class="n">2</div><div><h2>Get your phone's secret keys</h2>
+        <p>Below, give your phone a short name (for example <i>my-phone</i>) and tap <b>Create my phone keys</b>. Two values appear <b>only once</b>. Keep this page open, you will copy them in step 4. If you lose them, delete the phone and create it again.</p>
+        <div id="makeBox"></div></div></li>
+
+      <li><div class="n">3</div><div><h2>Open Immich and enter the server</h2>
+        <p>On the first screen paste this in <b>Server Endpoint URL</b>, but <b>do not tap Next yet</b>:</p>
+        <div class="copy"><code id="serverUrl"></code><button class="btn primary" data-copy="serverUrl">Copy</button></div></div></li>
+
+      <li><div class="n">4</div><div><h2>Add the two keys (this is the careful step)</h2>
+        <p>Tap <b>Settings</b> (under Next) &rarr; <b>Advanced</b> &rarr; <b>Custom proxy headers</b>. Add <b>two separate rows</b>. In every row there are two boxes: <b>name</b> and <b>value</b>.</p>
+        <div class="tbl">
+          <div class="row head"><span>Row</span><span>Name (copy exactly)</span><span>Value</span></div>
+          <div class="row"><span>1</span><span class="copy"><code id="h1">CF-Access-Client-Id</code><button class="btn" data-copy="h1">Copy</button></span><span class="copy"><code id="v1" class="val">(from step 2)</code><button class="btn" data-copy="v1" disabled>Copy</button></span></div>
+          <div class="row"><span>2</span><span class="copy"><code id="h2">CF-Access-Client-Secret</code><button class="btn" data-copy="h2">Copy</button></span><span class="copy"><code id="v2" class="val">(from step 2)</code><button class="btn" data-copy="v2" disabled>Copy</button></span></div>
+        </div>
+        <div class="warn">The <b>names</b> are always the two words above. Only the <b>values</b> are your personal keys. Save, then <b>close the Immich app completely</b> (swipe it away) and open it again.</div></div></li>
+
+      <li><div class="n">5</div><div><h2>Sign in</h2>
+        <p>Go back, check the server address and tap <b>Next</b>. Then tap <b>Login with email code</b>. Your browser opens: type your email, then the code we email you. Allow access. You are in.</p></div></li>
+
+      <li><div class="n">6</div><div><h2>Turn on backup</h2>
+        <p>In Immich open <b>Backup</b> &rarr; <b>Select</b> and tick the albums to save (Camera is a good start; avoid video-only albums). Switch <b>Enable Backup</b> on. Tap the two links at the bottom to <b>allow notifications</b> and <b>stop battery optimisation</b> for Immich. Leave the phone on <b>Wi-Fi</b>: by default nothing uploads on mobile data.</p></div></li>
+    </ol>
+
+    <section class="card">
+      <h2>Your phones</h2>
+      <div id="phones"></div>
+      <p class="hint">You can have up to <span id="max"></span> phones. Lost or sold a phone? Remove it here and its keys stop working immediately.</p>
+    </section>
+
+    <section class="card">
+      <h2>If something does not work</h2>
+      <ul class="faq">
+        <li><b>"Server is not reachable"</b>: the two keys are wrong or missing. Check that the <i>names</i> are exactly <code>CF-Access-Client-Id</code> and <code>CF-Access-Client-Secret</code>, the values have no extra spaces, then close and reopen the app.</li>
+        <li><b>Nothing uploads</b>: connect to Wi-Fi, open Backup, make sure <b>Enable Backup</b> is on and the right album is selected.</li>
+        <li><b>The browser says "Dangerous site"</b>: it is our own server and Chrome does not know it yet. Use the Immich app, not the browser, or ask the owner.</li>
+        <li><b>Keys lost</b>: remove the phone above and create it again.</li>
+      </ul>
+    </section>
+  </section>
+  <div id="toast" class="toast" hidden></div>
+</main>
+<script src="/setup.js?v=1" type="module"></script>
+</body>
+</html>

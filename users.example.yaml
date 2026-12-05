@@ -1,0 +1,22 @@
+# Example of the access file the dashboard reads (copy to <DRIVE>/security/access/users.yaml).
+# Source of truth for WHO may open WHICH app. Use your own addresses; never commit the real file.
+settings:
+  session_duration: 24h
+  login: otp            # emailed one-time PIN
+  admin_group: admins
+users:
+  admin1:
+    email: admin@example.com
+    groups: [admins]
+  family1:
+    email: family@example.com
+    groups: [family]
+apps:
+  finance-planner:
+    name: Finance Planner
+    kind: app
+    desc: Household planning
+    host: finance-planner.example.com
+    port: 8301
+    health: /health
+    groups: [admins]
