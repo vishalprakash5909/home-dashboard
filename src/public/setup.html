@@ -53,6 +53,21 @@
       <p class="hint">You can have up to <span id="max"></span> phones. Lost or sold a phone? Remove it here and its keys stop working immediately.</p>
     </section>
 
+
+    <section class="card">
+      <h2>Big videos (over 100 MB) and the home Wi-Fi shortcut</h2>
+      <p>The normal address cannot take a single file over 100 MB. To fix that, tell the Immich app about two more addresses. Do this <b>after</b> you can sign in (step 5). In Immich open <b>Settings</b> &rarr; <b>Networking</b> and:</p>
+      <ol>
+        <li>Turn on <b>Automatic URL switching</b>.</li>
+        <li>Wi-Fi name: type our <b>home Wi-Fi name</b> exactly (ask the owner if unsure).</li>
+        <li>Local endpoint: <div class="copy"><code id="lanUrl">http://192.168.68.60:8313</code><button class="btn" data-copy="lanUrl">Copy</button></div></li>
+        <li>External endpoints, add in this order (first = tried first):
+          <div class="copy"><code id="upUrl">https://upload.vedas-family.com</code><button class="btn" data-copy="upUrl">Copy</button></div>
+          <div class="copy"><code id="upUrl2">https://memories.vedas-family.com</code><button class="btn" data-copy="upUrl2">Copy</button></div></li>
+      </ol>
+      <p class="hint">At home the app uses the fast local address, anywhere else it uses the first external one. The two keys from step 4 stay as they are and work on every address.</p>
+    </section>
+
     <section class="card">
       <h2>If something does not work</h2>
       <ul class="faq">
