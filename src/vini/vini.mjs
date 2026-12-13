@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUB = path.join(HERE, "public");
 const MIME = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
-const LIMITS = { message: 1000, page: 3500, hist: 6, histMsg: 1500, body: 40000, perMin: 12, perDay: 150, waiting: 3, timeoutMs: 150000, numPredict: 500 };
+const LIMITS = { message: 1000, page: 3500, hist: 6, histMsg: 1500, body: 40000, perMin: 12, perDay: 150, waiting: 3, timeoutMs: 360000, numPredict: 500 };
 
 export function displayName(email, name) {
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -29,6 +29,8 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
   const hits = new Map();       // email -> [timestamps]
   let running = 0, waiting = 0;
   const queue = [];
+  const jobs = new Map();       // `${email}|${id}` -> {text, done, error, at}: lets an answer survive a page reload
+  const gc = () => { const now = Date.now(); for (const [k, j] of jobs) if (now - j.at > 600e3) jobs.delete(k); };
 
   const registry = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "apps.json"), "utf8")); } catch { return {}; } };
   const guide = (file) => { try { return fs.readFileSync(path.join(dir, "guides", path.basename(file)), "utf8").slice(0, 6000); } catch { return ""; } };
@@ -107,7 +109,10 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
     let held = false;
     try { await slot(); held = true; } catch { return send(res, 429, { error: "I am busy with other questions right now. Try again in a moment." }); }
     const ac = new AbortController(), timer = setTimeout(() => ac.abort(), L.timeoutMs);
-    res.on("close", () => ac.abort());
+    const jid = /^[a-z0-9-]{8,40}$/.test(String(body.id || "")) ? `${w.user.email}|${body.id}` : null;
+    gc(); const job = { text: "", done: false, error: "", at: Date.now(), ac };
+    if (jid) jobs.set(jid, job);
+    if (!jid) res.on("close", () => ac.abort());     // with an id the answer keeps being written when the page navigates away (cancel = /__vini/cancel)
     res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-accel-buffering": "no" });
     const out = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
     let n = 0;
@@ -115,7 +120,7 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
       log(`vini ask app=${w.key} role=${w.user.admin ? "admin" : "family"} mode=${w.mode} chars=${String(body.message).length} page=${body.page?.text ? "yes" : "no"}`);
       const r = await fetchImpl(`${ollama}/api/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ac.signal,
-        body: JSON.stringify({ model, messages: buildMessages(w, body), stream: true, think: false, keep_alive: "10m", options: { num_ctx: 6144, temperature: 0.3, num_predict: L.numPredict } }),
+        body: JSON.stringify({ model, messages: buildMessages(w, body), stream: true, think: false, keep_alive: "30m", options: { num_ctx: 6144, temperature: 0.3, num_predict: L.numPredict } }),
       });
       if (!r.ok || !r.body) throw new Error(`ollama ${r.status}`);
       const dec = new TextDecoder(); let buf = "";
@@ -125,11 +130,12 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
           const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
           if (!line) continue;
           const j = JSON.parse(line);
-          if (j.message?.content) { n += j.message.content.length; out({ t: j.message.content }); }
+          if (j.message?.content) { n += j.message.content.length; job.text += j.message.content; out({ t: j.message.content }); }
         }
       }
-      out({ done: true });
+      job.done = true; out({ done: true });
     } catch (e) {
+      job.done = true; if (!job.cancelled) job.error = n ? "I lost my train of thought. Please ask again." : "My local brain is not answering right now. Please try again in a minute.";
       log(`vini error app=${w.key} ${e.name}: ${String(e.message).slice(0, 80)}`);
       out({ error: n ? "I lost my train of thought. Please ask again." : "My local brain is not answering right now. Please try again in a minute." });
     } finally { clearTimeout(timer); if (held) release(); if (!res.writableEnded) res.end(); }
@@ -147,7 +153,7 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
       } catch { send(res, 404, { error: "not found" }); }
       return true;
     }
-    if (name !== "me" && name !== "ask") { send(res, 404, { error: "not found" }); return true; }
+    if (name !== "me" && name !== "ask" && name !== "result" && name !== "cancel") { send(res, 404, { error: "not found" }); return true; }
     try {
       const w = await who(req);
       if (!w.ok) { send(res, w.code, { error: w.error }); return true; }
@@ -156,6 +162,15 @@ export function createVini({ data, identity, log = () => {}, dir = process.env.V
         return true;
       }
       if (name === "ask" && req.method === "POST") { await ask(req, res, w); return true; }
+      if (name === "result" && req.method === "GET") {
+        const j = jobs.get(`${w.user.email}|${url.searchParams.get("id")}`);
+        send(res, j ? 200 : 404, j ? { text: j.text, done: j.done, error: j.error } : { error: "gone" }); return true;
+      }
+      if (name === "cancel" && req.method === "POST") {
+        if (req.headers["x-vini"] !== "1") { send(res, 403, { error: "refused" }); return true; }
+        const j = jobs.get(`${w.user.email}|${url.searchParams.get("id")}`); if (j) { j.cancelled = true; j.ac.abort(); }
+        send(res, 200, { ok: true }); return true;
+      }
       send(res, 405, { error: "method not allowed" });
     } catch (e) { log("vini error " + (e.stack || e)); if (!res.headersSent) send(res, 500, { error: "server error" }); }
     return true;

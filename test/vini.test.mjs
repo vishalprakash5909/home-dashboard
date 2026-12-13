@@ -140,4 +140,13 @@ test("widget files are served, unknown paths 404, local model failure is reporte
   assert.match(out, /not answering/); s2.close();
 });
 
+test("an answer survives a page reload: result is fetched by id, only by the same person", async () => {
+  await ask("car.example.in", "babe@example.com", { id: "abc12345-reload", message: "hi" });
+  let r = await call("car.example.in", "babe@example.com", "/__vini/result?id=abc12345-reload");
+  assert.equal(r.status, 200); const j = JSON.parse(r.body); assert.equal(j.done, true); assert.equal(j.text, "Hello there");
+  assert.equal((await call("car.example.in", "vi@example.com", "/__vini/result?id=abc12345-reload")).status, 404);   // someone else cannot read it
+  assert.equal((await call("car.example.in", "babe@example.com", "/__vini/result?id=nope")).status, 404);
+  assert.equal((await call("car.example.in", "babe@example.com", "/__vini/cancel?id=abc12345-reload", { method: "POST" })).status, 403); // needs x-vini
+});
+
 test.after(() => { srv.close(); ollama.close(); });

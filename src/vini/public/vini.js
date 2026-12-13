@@ -41,7 +41,9 @@
     $(".head small").textContent = me.app + (me.mode === "guide" ? " · guide only" : "");
     let hist = [], busy = false, ctl = null;
     try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.name === me.name) hist = s.hist || []; } catch {}
-    const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ name: me.name, hist: hist.slice(-20) })); } catch {} };
+    let pending = null, wasOpen = false;
+    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.name === me.name) { pending = s.pending || null; wasOpen = !!s.open; } } catch {}
+    const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ name: me.name, hist: hist.slice(-20), pending, open: wrap.classList.contains("open") })); } catch {} };
     const add = (cls, text) => { const m = el("div", { class: "m " + cls }); m.textContent = text; msgs.append(m); msgs.scrollTop = msgs.scrollHeight; return m; };
     const hello = () => {
       const h = new Date().getHours(), part = h < 5 ? "Hello" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 22 ? "Good evening" : "Hello";
@@ -53,14 +55,15 @@
     render();
     if (me.mode === "guide") $(".ctx").hidden = true;
 
-    const open = (v) => { wrap.classList.toggle("open", v); bubble.setAttribute("aria-expanded", String(v)); if (v) { ta.focus(); msgs.scrollTop = msgs.scrollHeight; } };
+    const open = (v) => { wrap.classList.toggle("open", v); save(); bubble.setAttribute("aria-expanded", String(v)); if (v) { ta.focus(); msgs.scrollTop = msgs.scrollHeight; } };
     bubble.onclick = () => open(!wrap.classList.contains("open"));
     $(".x").onclick = () => { open(false); bubble.focus(); };
-    $(".clr").onclick = () => { if (ctl) ctl.abort(); hist = []; save(); render(); };
+    $(".clr").onclick = () => { if (ctl) stop(); pending = null; hist = []; save(); render(); };
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { open(false); bubble.focus(); } });
     ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 110) + "px"; });
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-    go.onclick = () => (busy ? ctl && ctl.abort() : send());
+    const stop = () => { if (pending) fetch(BASE + "cancel?id=" + pending.id, { method: "POST", credentials: "same-origin", headers: { "x-vini": "1" }, keepalive: true }).catch(() => {}); if (ctl) ctl.abort(); };
+    go.onclick = () => (busy ? stop() : send());
 
     const pageText = () => (document.body ? document.body.innerText : "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 3500);
 
@@ -69,9 +72,10 @@
       if (rec) rec.stop();
       ta.value = ""; ta.style.height = "auto"; chips.replaceChildren();
       add("me", text);
-      const body = { message: text, history: hist.slice(-6) };
+      const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).toLowerCase().replace(/[^a-z0-9-]/g, "");
+      const body = { id, message: text, history: hist.slice(-6) };
       if (me.mode !== "guide" && pg.checked) body.page = { title: document.title.slice(0, 120), text: pageText() };
-      hist.push({ role: "user", content: text });
+      hist.push({ role: "user", content: text }); pending = { id }; save();
       const out = add("", ""); out.classList.add("dots");
       const slow = setTimeout(() => { if (!out.textContent) out.dataset.wait = "1"; if (!out.textContent) out.textContent = "Waking up my local brain, one moment"; }, 8000);
       busy = true; go.innerHTML = ICON.stop; go.setAttribute("aria-label", "Stop"); ctl = new AbortController();
@@ -91,9 +95,11 @@
           }
         }
         if (!got) out.textContent = "(no answer)";
+        pending = null;
       } catch (e) {
+        if (e.name !== "AbortError") pending = null;
         out.classList.remove("dots");
-        if (e.name === "AbortError") { if (!got) out.remove(); else out.textContent = got + " …"; }
+        if (e.name === "AbortError") { pending = null; if (!got) out.remove(); else out.textContent = got + " …"; }
         else { out.classList.add("err"); out.textContent = got ? got + "\n\n" + e.message : e.message; }
       } finally {
         clearTimeout(slow); out.classList.remove("dots"); busy = false; go.innerHTML = ICON.send; go.setAttribute("aria-label", "Send"); ctl = null;
@@ -101,6 +107,28 @@
         save();
       }
     }
+
+    // ---- the page was reloaded (or navigated) while Vini was still answering: pick the answer up from the server ----
+    if (wasOpen) open(true);
+    if (pending) (async () => {
+      open(true);
+      const out = add("", "Picking up my answer from before"); out.classList.add("dots");
+      busy = true; go.innerHTML = ICON.stop; const id = pending.id; let tries = 0;
+      const stopPoll = () => { busy = false; go.innerHTML = ICON.send; };
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!pending || pending.id !== id) { out.remove(); return stopPoll(); }
+        let j = null; try { const r = await fetch(BASE + "result?id=" + id, { credentials: "same-origin", cache: "no-store" }); j = r.ok ? await r.json() : null; } catch {}
+        if (!j) { if (++tries > 3) { out.classList.remove("dots"); out.classList.add("err"); out.textContent = "I lost that answer when the page reloaded. Please ask again."; pending = null; save(); return stopPoll(); } continue; }
+        if (j.text) { out.classList.remove("dots"); out.textContent = j.text; msgs.scrollTop = msgs.scrollHeight; }
+        if (j.done) {
+          out.classList.remove("dots");
+          if (j.error) { out.classList.add("err"); out.textContent = (j.text ? j.text + "\n\n" : "") + j.error; }
+          else if (j.text) hist.push({ role: "assistant", content: j.text });
+          pending = null; save(); return stopPoll();
+        }
+      }
+    })();
 
     // ---- voice input (browser Web Speech API) ----
     let rec = null, base = "";
