@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
-const { createVini, displayName } = await import("../src/vini/vini.mjs");
+const { createVini, displayName, guessRange, formatExpense, FIN } = await import("../src/vini/vini.mjs");
 
 // fake Ollama: records the last request, streams two chunks
 let lastChat = null;
@@ -166,6 +166,53 @@ test("a failed or empty model answer is reported as an error line, never silence
   const out = await new Promise((ok) => { const q = http.request({ host: "127.0.0.1", port: s2.address().port, path: "/__vini/ask", method: "POST", headers: { host: "home.example.in", "x-test": "vi@example.com", "x-vini": "1" } }, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => ok(b)); }); q.end(JSON.stringify({ id: "emptyempty-1", message: "hi" })); });
   assert.match(out, /"done":true/);    // the widget turns "done with no text" into an error + Retry
   s2.close(); empty.close();
+});
+
+test("question periods are understood (today = 13 Dec 2026)", () => {
+  const t = new Date(Date.UTC(2026, 11, 13));
+  const g = (q) => guessRange(q, t);
+  assert.deepEqual(g("whats my earning since feb 2026 till today"), { from: "2026-02-01", to: "2026-12-13" });
+  assert.deepEqual(g("how much did i earn since Feb"), { from: "2026-02-01", to: "2026-12-13" });
+  assert.deepEqual(g("how much did i spend in march"), { from: "2026-03-01", to: "2026-03-31" });
+  assert.deepEqual(g("spend in november 2025"), { from: "2025-11-01", to: "2025-11-30" });
+  assert.deepEqual(g("income from jan to mar 2026"), { from: "2026-01-01", to: "2026-03-31" });
+  assert.deepEqual(g("what did i spend this year"), { from: "2026-01-01", to: "2026-12-13" });
+  assert.deepEqual(g("spent last month"), { from: "2026-11-01", to: "2026-11-30" });
+  assert.deepEqual(g("spending in the last 3 months"), { from: "2026-09-14", to: "2026-12-13" });
+  assert.equal(g("how much did i spend"), null);
+  assert.ok(FIN.test("whats my earning since feb") && !FIN.test("how do i add a goal"));
+});
+
+test("admin gets the app's real numbers in the prompt; family member and outsiders never do; failures are stated", async () => {
+  let calls = [], mode = "ok";
+  const app = http.createServer((req, res) => {
+    calls.push({ url: req.url, jwt: req.headers["cf-access-jwt-assertion"] });
+    if (mode === "403") { res.writeHead(403); return res.end("{}"); }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ from: "2026-02-01", to: "2026-12-13", label: "1 Feb – 13 Dec 2026", earned: 3247067.46, spent: 3270755.26, net: -23687.8, by_month: [{ month: "2026-02", earned: 561428.01, spent: 1, net: 1 }, { month: "2026-03", earned: 346327, spent: 2, net: 2 }], top_spend_categories: [{ category: "Rent", rupees: 100 }], how_counted: "HOW-COUNTED", loans_received_not_counted: 0, unlabelled_credits_not_counted: 5 }));
+  });
+  await new Promise((r) => app.listen(0, "127.0.0.1", r));
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), "v3-")); fs.mkdirSync(path.join(d2, "guides"));
+  fs.writeFileSync(path.join(d2, "apps.json"), JSON.stringify({ exp: { title: "Expense Tracker", scope: "admin", guide: "e.md", data: "expense" } })); fs.writeFileSync(path.join(d2, "guides/e.md"), "EXP-GUIDE");
+  const vv = createVini({ data: () => ({ users, apps: [{ id: "exp", kind: "app", host: "exp.example.in", allowed: ["babe@example.com"] }] }), identity, dir: d2, ollama: `http://127.0.0.1:${ollama.address().port}`, expenseUrl: `http://127.0.0.1:${app.address().port}`, limits: { perMin: 50 } });
+  const s3 = http.createServer((q, r) => vv.handle(q, r)); await new Promise((r) => s3.listen(0, "127.0.0.1", r));
+  const post = (who, body, headers = {}) => new Promise((ok) => { const q = http.request({ host: "127.0.0.1", port: s3.address().port, path: "/__vini/ask", method: "POST", headers: { host: "exp.example.in", "x-test": who, "x-vini": "1", "cf-access-jwt-assertion": "TOKEN-" + who, ...headers } }, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => ok(b)); }); q.end(JSON.stringify(body)); });
+  // admin: real numbers, whole range, not the page's
+  await post("vi@example.com", { message: "whats my earning since feb 2026 till today", page: { title: "Overview", text: "Earned 275,336.00", range: "2026-06-14 to 2026-12-13" } });
+  let sys = lastChat.messages[0].content;
+  assert.match(calls.at(-1).url, /from=2026-02-01&to=\d{4}-\d\d-\d\d/); assert.equal(calls.at(-1).jwt, "TOKEN-vi@example.com");   // the person's own JWT is what reaches the app
+  assert.ok(sys.includes("₹32,47,067.46") && sys.includes("2026-02 earned ₹5,61,428.01") && sys.includes("authoritative"));
+  assert.ok(!/use the app's Vini tab/.test(sys));
+  // the same question from a family member: guide mode, the app is never even called
+  const before = calls.length;
+  await post("babe@example.com", { message: "whats my earning since feb 2026 till today" });
+  assert.equal(calls.length, before); assert.ok(!lastChat.messages[0].content.includes("₹")); assert.match(lastChat.messages[0].content, /NO access to private figures/);
+  // the app refuses (403): the prompt says so, no invented figures
+  mode = "403"; await post("vi@example.com", { message: "how much did i spend last month" });
+  assert.match(lastChat.messages[0].content, /DATA: could not be reached/);
+  // a non-money question does not trigger a data call
+  mode = "ok"; const n = calls.length; await post("vi@example.com", { message: "how do I add a payment by hand?" }); assert.equal(calls.length, n);
+  s3.close(); app.close();
 });
 
 test.after(() => { srv.close(); ollama.close(); });

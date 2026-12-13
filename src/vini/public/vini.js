@@ -83,7 +83,7 @@
     function thinking(out) {
       out.classList.add("dots"); out.textContent = "Thinking";
       const t0 = Date.now();
-      const iv = setInterval(() => { if (out.classList.contains("dots")) { const s = (Date.now() - t0) / 1000; out.textContent = s > 40 ? "Still working. My local model on Vi's Mac is slow right now" : s > 8 ? "Waking up my local brain, one moment" : "Thinking"; } }, 1000);
+      const iv = setInterval(() => { if (out.classList.contains("dots")) { const s = (Date.now() - t0) / 1000; out.textContent = s > 40 ? "Still working. My local model on Vi's Mac is slow right now" : s > 8 ? "Looking up your data and waking up my local brain" : "Thinking"; } }, 1000);
       return () => clearInterval(iv);
     }
     // Poll the server for an answer started on this or a previous page load (the page may have reloaded mid-answer)
@@ -114,7 +114,7 @@
       if (me.mode !== "guide" && pg.checked) {
         body.page = { title: document.title.slice(0, 120), text: pageText() };
         const rg = pageRange(); if (rg) body.page.range = rg.join(" to ");
-        if (rg && WIDE.test(text)) add("note", `Heads up: this page only shows ${rg[0]} to ${rg[1]}. For a different or longer period, change the range above, or use the Vini tab, which can look at all your data.`);
+        if (rg && !me.data && WIDE.test(text)) add("note", `Heads up: this page only shows ${rg[0]} to ${rg[1]}. For a different or longer period, change the range above, or use the Vini tab, which can look at all your data.`);
       }
       pending = { id, q: text }; save();
       const out = add("", ""); const stopHint = thinking(out);
