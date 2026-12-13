@@ -39,10 +39,9 @@
     const msgs = $(".msgs"), ta = $("textarea"), go = $(".go"), mic = $(".mic"), bubble = $(".bubble"), chips = $(".chips"), pg = $(".pg");
     bubble.innerHTML = ICON.chat; go.innerHTML = ICON.send; mic.innerHTML = ICON.mic;
     $(".head small").textContent = me.app + (me.mode === "guide" ? " · guide only" : "");
-    let hist = [], busy = false, ctl = null;
-    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.name === me.name) hist = s.hist || []; } catch {}
-    let pending = null, wasOpen = false;
-    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.name === me.name) { pending = s.pending || null; wasOpen = !!s.open; } } catch {}
+    let hist = [], busy = false, ctl = null, pending = null, wasOpen = false, leaving = false;
+    addEventListener("pagehide", () => { leaving = true; });   // page is going away: keep the pending question so the next page can pick the answer up
+    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.name === me.name) { hist = s.hist || []; pending = s.pending || null; wasOpen = !!s.open; } } catch {}
     const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ name: me.name, hist: hist.slice(-20), pending, open: wrap.classList.contains("open") })); } catch {} };
     const add = (cls, text) => { const m = el("div", { class: "m " + cls }); m.textContent = text; msgs.append(m); msgs.scrollTop = msgs.scrollHeight; return m; };
     const hello = () => {
@@ -51,38 +50,80 @@
       if (me.note) add("note", me.note);
       chips.replaceChildren(...(me.starters || []).slice(0, 4).map((s) => { const c = el("button", { class: "chip", type: "button" }); c.textContent = s; c.onclick = () => { ta.value = s; send(); }; return c; }));
     };
-    const render = () => { msgs.replaceChildren(); hello(); for (const m of hist) add(m.role === "user" ? "me" : "", m.content); };
+    const render = () => { msgs.replaceChildren(); hello(); for (const m of hist) add(m.role === "user" ? "me" : "", m.content); if (pending) { add("me", pending.q); chips.replaceChildren(); } };
     render();
     if (me.mode === "guide") $(".ctx").hidden = true;
 
     const open = (v) => { wrap.classList.toggle("open", v); save(); bubble.setAttribute("aria-expanded", String(v)); if (v) { ta.focus(); msgs.scrollTop = msgs.scrollHeight; } };
     bubble.onclick = () => open(!wrap.classList.contains("open"));
     $(".x").onclick = () => { open(false); bubble.focus(); };
-    $(".clr").onclick = () => { if (ctl) stop(); pending = null; hist = []; save(); render(); };
+    $(".clr").onclick = () => { stop(); pending = null; hist = []; save(); render(); };
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { open(false); bubble.focus(); } });
     ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 110) + "px"; });
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-    const stop = () => { if (pending) fetch(BASE + "cancel?id=" + pending.id, { method: "POST", credentials: "same-origin", headers: { "x-vini": "1" }, keepalive: true }).catch(() => {}); if (ctl) ctl.abort(); };
+    const setBusy = (v) => { busy = v; go.innerHTML = v ? ICON.stop : ICON.send; go.setAttribute("aria-label", v ? "Stop" : "Send"); };
+    const stop = () => { stopped = true; if (pending) fetch(BASE + "cancel?id=" + pending.id, { method: "POST", credentials: "same-origin", headers: { "x-vini": "1" }, keepalive: true }).catch(() => {}); if (ctl) ctl.abort(); };
+    let stopped = false;
     go.onclick = () => (busy ? stop() : send());
 
     const pageText = () => (document.body ? document.body.innerText : "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 3500);
+    // Pages with a date range (the expense tracker Overview): what period is on screen? -> [from, to] as shown in the inputs
+    const pageRange = () => { const d = [...document.querySelectorAll('input[type="date"]')].map((i) => i.value).filter(Boolean); return d.length >= 2 ? [d[0], d[1]] : null; };
+    const WIDE = /\b(since|till|until|so far|ever|all time|overall|year|ytd|annual|months?|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|20\d\d)\b/i;
 
-    async function send() {
+    // Visible failure with a Retry button. The unanswered question is dropped from history so Retry asks it fresh.
+    function fail(out, msg, q) {
+      pending = null; save();
+      out.classList.remove("dots"); out.classList.add("err"); out.textContent = msg;
+      const b = el("button", { class: "retry", type: "button" }); b.textContent = "Retry";
+      b.onclick = () => { out.remove(); b.remove(); ta.value = q; send(true); };
+      out.append(document.createElement("br"), b); msgs.scrollTop = msgs.scrollHeight;
+    }
+    // "Thinking" state; after 8 s say the local model may be warming up, after 40 s that it is slow
+    function thinking(out) {
+      out.classList.add("dots"); out.textContent = "Thinking";
+      const t0 = Date.now();
+      const iv = setInterval(() => { if (out.classList.contains("dots")) { const s = (Date.now() - t0) / 1000; out.textContent = s > 40 ? "Still working. My local model on Vi's Mac is slow right now" : s > 8 ? "Waking up my local brain, one moment" : "Thinking"; } }, 1000);
+      return () => clearInterval(iv);
+    }
+    // Poll the server for an answer started on this or a previous page load (the page may have reloaded mid-answer)
+    async function waitFor(out, id, q) {
+      const stopHint = thinking(out); setBusy(true);
+      const t0 = Date.now(); let miss = 0;
+      try {
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 1500));
+          if (!pending || pending.id !== id) { out.remove(); return; }
+          let j = null; try { const r = await fetch(BASE + "result?id=" + id, { credentials: "same-origin", cache: "no-store" }); j = r.ok ? await r.json() : null; } catch {}
+          if (!j) { if (++miss > 3) return fail(out, "I lost that answer when the page changed. Please try again.", q); continue; }
+          miss = 0;
+          if (j.text) { out.classList.remove("dots"); out.textContent = j.text; msgs.scrollTop = msgs.scrollHeight; }
+          if (j.done) { if (j.error) return fail(out, (j.text ? j.text + "\n\n" : "") + j.error, q); hist.push({ role: "user", content: q }, { role: "assistant", content: j.text || "(no answer)" }); pending = null; save(); out.classList.remove("dots"); return; }
+          if (Date.now() - t0 > 400e3) return fail(out, "That is taking far too long, so I stopped. Please try again.", q);
+        }
+      } finally { stopHint(); setBusy(false); }
+    }
+
+    async function send(isRetry) {
       const text = ta.value.trim(); if (!text || busy) return;
       if (rec) rec.stop();
-      ta.value = ""; ta.style.height = "auto"; chips.replaceChildren();
+      ta.value = ""; ta.style.height = "auto"; chips.replaceChildren(); stopped = false;
       add("me", text);
       const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).toLowerCase().replace(/[^a-z0-9-]/g, "");
       const body = { id, message: text, history: hist.slice(-6) };
-      if (me.mode !== "guide" && pg.checked) body.page = { title: document.title.slice(0, 120), text: pageText() };
-      hist.push({ role: "user", content: text }); pending = { id }; save();
-      const out = add("", ""); out.classList.add("dots");
-      const slow = setTimeout(() => { if (!out.textContent) out.dataset.wait = "1"; if (!out.textContent) out.textContent = "Waking up my local brain, one moment"; }, 8000);
-      busy = true; go.innerHTML = ICON.stop; go.setAttribute("aria-label", "Stop"); ctl = new AbortController();
-      let got = "";
+      if (me.mode !== "guide" && pg.checked) {
+        body.page = { title: document.title.slice(0, 120), text: pageText() };
+        const rg = pageRange(); if (rg) body.page.range = rg.join(" to ");
+        if (rg && WIDE.test(text)) add("note", `Heads up: this page only shows ${rg[0]} to ${rg[1]}. For a different or longer period, change the range above, or use the Vini tab, which can look at all your data.`);
+      }
+      pending = { id, q: text }; save();
+      const out = add("", ""); const stopHint = thinking(out);
+      setBusy(true); ctl = new AbortController();
+      let got = "", lastTok = Date.now(), handed = false;
+      const watchdog = setInterval(() => { if (!got && Date.now() - lastTok > 170e3) { clearInterval(watchdog); stop(); } }, 5000);
       try {
         const r = await fetch(BASE + "ask", { method: "POST", credentials: "same-origin", signal: ctl.signal, headers: { "content-type": "application/json", "x-vini": "1" }, body: JSON.stringify(body) });
-        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Something went wrong (" + r.status + ")."); }
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || "Something went wrong (" + r.status + ")."), { hard: true }); }
         const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { value, done } = await rd.read(); if (done) break;
@@ -90,45 +131,24 @@
           let i; while ((i = buf.indexOf("\n")) >= 0) {
             const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
             const j = JSON.parse(line);
-            if (j.t) { got += j.t; clearTimeout(slow); out.classList.remove("dots"); out.textContent = got; msgs.scrollTop = msgs.scrollHeight; }
-            if (j.error) throw new Error(j.error);
+            if (j.t) { got += j.t; out.classList.remove("dots"); out.textContent = got; msgs.scrollTop = msgs.scrollHeight; }
+            if (j.error) throw Object.assign(new Error(j.error), { hard: true });
           }
         }
-        if (!got) out.textContent = "(no answer)";
-        pending = null;
+        if (!got) return fail(out, "I got no answer from my local model. Please try again.", text);
+        hist.push({ role: "user", content: text }, { role: "assistant", content: got }); pending = null; save();
       } catch (e) {
-        if (e.name !== "AbortError") pending = null;
-        out.classList.remove("dots");
-        if (e.name === "AbortError") { pending = null; if (!got) out.remove(); else out.textContent = got + " …"; }
-        else { out.classList.add("err"); out.textContent = got ? got + "\n\n" + e.message : e.message; }
-      } finally {
-        clearTimeout(slow); out.classList.remove("dots"); busy = false; go.innerHTML = ICON.send; go.setAttribute("aria-label", "Send"); ctl = null;
-        if (got) hist.push({ role: "assistant", content: got });
-        save();
-      }
+        if (leaving) return;                                    // navigation killed the request: the server keeps going, the next page resumes
+        if (stopped) { pending = null; save(); if (got) { out.classList.remove("dots"); out.textContent = got + " …"; } else out.remove(); if (Date.now() - lastTok > 170e3 && !got) add("err", "That took too long and I stopped it. Please try again."); return; }
+        if (e.hard) return fail(out, got ? got + "\n\n" + e.message : e.message, text);
+        clearInterval(watchdog); stopHint(); setBusy(false); out.remove();   // connection dropped, not a real failure: wait for the saved answer
+        handed = true; const o2 = add("", ""); return waitFor(o2, id, text);
+      } finally { clearInterval(watchdog); stopHint(); if (!leaving && !handed) { setBusy(false); ctl = null; } }
     }
 
-    // ---- the page was reloaded (or navigated) while Vini was still answering: pick the answer up from the server ----
+    // page was reloaded/navigated while Vini was answering: pick the answer up from the server, never leave a dead question
     if (wasOpen) open(true);
-    if (pending) (async () => {
-      open(true);
-      const out = add("", "Picking up my answer from before"); out.classList.add("dots");
-      busy = true; go.innerHTML = ICON.stop; const id = pending.id; let tries = 0;
-      const stopPoll = () => { busy = false; go.innerHTML = ICON.send; };
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 1500));
-        if (!pending || pending.id !== id) { out.remove(); return stopPoll(); }
-        let j = null; try { const r = await fetch(BASE + "result?id=" + id, { credentials: "same-origin", cache: "no-store" }); j = r.ok ? await r.json() : null; } catch {}
-        if (!j) { if (++tries > 3) { out.classList.remove("dots"); out.classList.add("err"); out.textContent = "I lost that answer when the page reloaded. Please ask again."; pending = null; save(); return stopPoll(); } continue; }
-        if (j.text) { out.classList.remove("dots"); out.textContent = j.text; msgs.scrollTop = msgs.scrollHeight; }
-        if (j.done) {
-          out.classList.remove("dots");
-          if (j.error) { out.classList.add("err"); out.textContent = (j.text ? j.text + "\n\n" : "") + j.error; }
-          else if (j.text) hist.push({ role: "assistant", content: j.text });
-          pending = null; save(); return stopPoll();
-        }
-      }
-    })();
+    if (pending) { open(true); waitFor(add("", ""), pending.id, pending.q); }
 
     // ---- voice input (browser Web Speech API) ----
     let rec = null, base = "";

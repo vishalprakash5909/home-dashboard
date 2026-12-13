@@ -35,3 +35,4 @@ textarea { flex: 1; resize: none; border: 1px solid var(--line); background: var
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media print { .wrap { display: none; } }
 [hidden]{display:none!important}
+.retry { margin-top: 6px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 8px; padding: 3px 12px; cursor: pointer; font-size: 12.5px; }

@@ -32,7 +32,7 @@ fs.writeFileSync(path.join(dir, "guides/d.md"), "DASH-GUIDE");
 
 const users = {
   "vi@example.com": { name: "Vi", admin: true }, "babe@example.com": { name: "Babe", admin: false },
-  "nikhil.prakash4@example.com": { name: "nikhil.prakash4", admin: false }, "two@example.com": { name: "Vishal (second email)", admin: true },
+  "nikhil.prakash4@example.com": { name: "nikhil.prakash4", admin: false }, "two@example.com": { name: "Vishal (second email)", admin: true }, "three@example.com": { name: "Three", admin: true },
 };
 const apps = [
   { id: "home", kind: "home", host: "home.example.in", allowed: Object.keys(users) },
@@ -147,6 +147,25 @@ test("an answer survives a page reload: result is fetched by id, only by the sam
   assert.equal((await call("car.example.in", "vi@example.com", "/__vini/result?id=abc12345-reload")).status, 404);   // someone else cannot read it
   assert.equal((await call("car.example.in", "babe@example.com", "/__vini/result?id=nope")).status, 404);
   assert.equal((await call("car.example.in", "babe@example.com", "/__vini/cancel?id=abc12345-reload", { method: "POST" })).status, 403); // needs x-vini
+});
+
+test("page range reaches the prompt with a rule against extrapolating; admin-only rules unchanged", async () => {
+  await ask("fin.example.in", "three@example.com", { message: "total since Feb?", page: { title: "Overview", text: "Earned 1,000", range: "2026-11-14 to 2026-12-13" } });
+  const s = lastChat.messages[0].content;
+  assert.match(s, /showing the period 2026-11-14 to 2026-12-13/);
+  assert.match(s, /do NOT extrapolate/);
+  await ask("fin.example.in", "nikhil.prakash4@example.com", { message: "total since Feb?", page: { title: "Overview", text: "Earned 1,000", range: "2026-11-14 to 2026-12-13" } });
+  assert.ok(!lastChat.messages[0].content.includes("2026-11-14"), "non-admin still gets no page context");
+});
+
+test("a failed or empty model answer is reported as an error line, never silence", async () => {
+  const empty = http.createServer((q, r) => { r.writeHead(200); r.end(JSON.stringify({ message: { content: "" }, done: true }) + "\n"); });
+  await new Promise((r) => empty.listen(0, "127.0.0.1", r));
+  const v = createVini({ data: () => ({ users, apps }), identity, dir, ollama: `http://127.0.0.1:${empty.address().port}` });
+  const s2 = http.createServer((q, r) => v.handle(q, r)); await new Promise((r) => s2.listen(0, "127.0.0.1", r));
+  const out = await new Promise((ok) => { const q = http.request({ host: "127.0.0.1", port: s2.address().port, path: "/__vini/ask", method: "POST", headers: { host: "home.example.in", "x-test": "vi@example.com", "x-vini": "1" } }, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => ok(b)); }); q.end(JSON.stringify({ id: "emptyempty-1", message: "hi" })); });
+  assert.match(out, /"done":true/);    // the widget turns "done with no text" into an error + Retry
+  s2.close(); empty.close();
 });
 
 test.after(() => { srv.close(); ollama.close(); });
