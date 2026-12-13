@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import * as access from "/access/lib.mjs";
 import * as requests from "/access/requests.mjs";
 import { createGate } from "./gate.mjs";
+import { createVini } from "./vini/vini.mjs";
 
 const PORT = +process.env.PORT || 8300;
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), "public");
@@ -435,9 +436,11 @@ const SEC = {
 const readBody = (req) => new Promise((ok, no) => { let b = ""; req.on("data", (c) => { b += c; if (b.length > 20000) { req.destroy(); no(new Error("too big")); } }); req.on("end", () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error("bad json")); } }); });
 
 const gate = createGate({ data, identity, requests, notify, log: applog });
+const vini = createVini({ data, identity, log: applog });   // floating Vini chat bubble, /__vini/* on every host (local Ollama model)
 const isTunneled = (req) => Object.keys(req.headers).some((h) => h.startsWith("cf-")) || "x-forwarded-for" in req.headers;
 
 const server = http.createServer(async (req, res) => {
+  if (req.url.startsWith("/__vini/") && (await vini.handle(req, res))) return;   // before the gate: the same bubble on every app host
   if (isTunneled(req) && gate.isGated(req)) {
     try { return await gate.handle(req, res); } catch (e) { applog("gate error " + e.stack); if (!res.headersSent) { res.writeHead(500, { "content-type": "text/plain" }); } return res.end("server error"); }
   }

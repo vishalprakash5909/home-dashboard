@@ -37,3 +37,6 @@ Open the folder in Claude Code. [CLAUDE.md](CLAUDE.md) tells it how the app is b
 Detailed guide PDF(s) are in [`docs/`](docs/).
 
 > Port 8300 binds to 127.0.0.1 only; expose it through a Cloudflare tunnel with Cloudflare Access in front.
+
+## Vini chat bubble (shared service)
+`src/vini/` is the Vini floating chat bubble for every app: `public/vini.js` + `vini.css` (the widget, one script tag per app) and `vini.mjs` (server: `/__vini/me`, `/__vini/ask`, answers streamed from a local Ollama model, `qwen3:8b`). `server.mjs` routes `/__vini/*` before the gate so it works on every host. The signed-in person comes from the verified Cloudflare Access JWT; the app comes from the Host header. Per-app scope (`admin` = private data, non-admins get usage-guide-only mode) and guide text are read from `VINI_DIR` (`/vini`, mounted from monitoring/app-chat/vini). Env: `OLLAMA_URL` (default host.docker.internal:11434). No secrets. Tests: `node --test test/vini.test.mjs`.

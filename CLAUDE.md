@@ -27,3 +27,6 @@ None. State is files: `users.yaml` (who can open what) and `compiled/access.json
 5. When you change behaviour, update this file, `README.md`, `docs/SETUP.md` and `.env.example` in the same change.
 6. Run a secret scan (for example `gitleaks git --staged`) before every commit.
 7. Port 8300 binds to 127.0.0.1 only; expose it through a Cloudflare tunnel with Cloudflare Access in front.
+
+## Vini bubble
+src/vini/ serves the shared chat bubble (/__vini/*). Rules: app and access are decided server-side from Host + verified identity; admin-scope apps give non-admins guide-only mode (no page text); the model has no tools; never log message text. Keep test/vini.test.mjs green. Config + guides live outside the repo in monitoring/app-chat/vini (apps.json, guides/*.md).

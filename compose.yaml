@@ -20,6 +20,7 @@ services:
       TZ: Asia/Kolkata
       CF_API_TOKEN: ${CF_API_TOKEN:-}
       CF_ACCESS_TOKEN: ${CF_ACCESS_TOKEN:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}   # Vini bubble: local model only
       ACCESS_DIR: /access
       ACCESS_LOG: /var/log/app/access-sync.log
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}   # optional: alert Vi when someone requests access
@@ -30,6 +31,7 @@ services:
     volumes:
       - ${VOL1}/apps/${PORT}-${APP_NAME}/src:/app:ro
       - ${VOL1}/security/access:/access            # users.yaml (read/write), compiled/, lib.mjs, node_modules
+      - ${VOL1}/monitoring/app-chat/vini:/vini:ro      # Vini bubble: apps.json (scope per app) + guides/*.md
       - ${VOL1}/logs/heartbeat:/heartbeat:ro
       - ${SYSMETRICS_DIR}:/sysmetrics:ro      # written by the host collector (launchd, runs from ~/.vol1/bin)
       - ${VOL1}/security/vapt/reports:/vapt:ro      # security scan reports for the admin Security & System tab
