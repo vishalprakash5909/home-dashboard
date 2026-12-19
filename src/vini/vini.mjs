@@ -184,7 +184,7 @@ export function createVini({ data, identity, log = () => {}, expenseUrl = proces
       log(`vini ask app=${w.key} role=${w.user.admin ? "admin" : "family"} mode=${w.mode} chars=${String(body.message).length} page=${body.page?.text ? "yes" : "no"} data=${w.cfg.data && w.mode === "full" && FIN.test(String(body.message)) ? "asked" : "no"}`);
       const r = await fetchImpl(`${ollama}/api/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ac.signal,
-        body: JSON.stringify({ model, messages: buildMessages(w, body, await dataFor(w, body)), stream: true, think: false, keep_alive: "30m", options: { num_ctx: 6144, temperature: 0.3, num_predict: L.numPredict } }),
+        body: JSON.stringify({ model, messages: buildMessages(w, body, await dataFor(w, body)), stream: true, think: false, keep_alive: process.env.VINI_KEEP_ALIVE || "2m", options: { num_ctx: 6144, temperature: 0.3, num_predict: L.numPredict } }),
       });
       if (!r.ok || !r.body) throw new Error(`ollama ${r.status}`);
       const dec = new TextDecoder(); let buf = "";
