@@ -94,7 +94,7 @@ test("non-admin never gets page text or private context on an admin app; admin d
   const page = { title: "Plan", text: "BALANCE-1234567 savings" };
   let r = await ask("fin.example.in", "babe@example.com", { message: "what is my balance?", page });
   assert.equal(r.status, 200); assert.match(r.body, /Hello/);
-  assert.equal(lastChat.keep_alive, "2m");     // the model is unloaded soon after a question (Vi, 2026-12-19: free RAM for the voice assistant)
+  assert.equal(lastChat.keep_alive, "30m");    // the original 30 minutes (a 2 minute trial on 2026-12-19 was reverted at Vi's request: the dashboard speed was fine)
   const sysB = lastChat.messages[0].content;
   assert.ok(!sysB.includes("BALANCE-1234567"), "page text must be dropped for non-admin");
   assert.match(sysB, /NO access to private figures/);
